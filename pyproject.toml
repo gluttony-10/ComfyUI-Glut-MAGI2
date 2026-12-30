@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-glut-magi2"
-version = "261230.23.08"
+version = "261231.00.37"
 description = "ComfyUI single-node plugin for Sand AI MAGI-2 (482B audio-video MoE): automatic adaptive single-GPU streaming with INT4 ConvRot weights, Qwen3.5-27B prompting and Turbo-VAED/EAR-VAE decoding."
 readme = "README.md"
 requires-python = ">=3.10"

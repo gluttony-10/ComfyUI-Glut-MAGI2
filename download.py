@@ -6,7 +6,12 @@ from pathlib import Path
 
 from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
-from backend.encoders import TOKENIZER_FILES, QWEN_REPO, QWEN_REVISION
+from backend.encoders import TOKENIZER_FILES, QWEN_REPO, QWEN_REVISION, VISION_FOLDER
+
+# All 333 model.visual tensors are in this shard at QWEN_REVISION.
+VISION_FILES = [*TOKENIZER_FILES, "preprocessor_config.json", "video_preprocessor_config.json",
+                "model.safetensors.index.json", "model.safetensors-00011-of-00011.safetensors"]
+WAN = ("Wan-AI/Wan2.2-TI2V-5B", "", ["Wan2.2_VAE.pth"], None)
 
 TEXT_REPOS = {
     "bf16": QWEN_REPO,
@@ -21,6 +26,7 @@ VARIANTS = {
     "int4": "MAGI-2-INT4-ConvRot",
     "nvfp4": "MAGI-2-NVFP4",
     "w4a8": "MAGI-2-W4A8-ConvRot",
+    "swiglu535": "MAGI-2-SwiGLU-535",
     "int8": "MAGI-2-INT8-ConvRot",
     "bf16": "MAGI-2",
 }
@@ -28,6 +34,10 @@ VARIANTS = {
 
 def components(args):
     """Repository, target subdirectory, file patterns, optional single-file rename."""
+    if args.r2v_only:
+        yield WAN
+        yield QWEN_REPO, VISION_FOLDER, VISION_FILES, None
+        return
     if args.tokenizer_only:
         yield QWEN_REPO, "qwen35-tokenizer", TOKENIZER_FILES, None
         return
@@ -37,7 +47,8 @@ def components(args):
         yield repo, name, ["*.safetensors", "*.json", "LICENSE", "NOTICE", "README.md", "SHA256SUMS"], None
     text = args.text_encoder
     if text in GGUF:
-        yield QWEN_REPO, "qwen35-tokenizer", TOKENIZER_FILES, None
+        if not args.r2v:  # The reference processor includes these same files.
+            yield QWEN_REPO, "qwen35-tokenizer", TOKENIZER_FILES, None
         yield "unsloth/Qwen3.5-27B-GGUF", "", [f"Qwen3.5-27B-{text.upper()}.gguf"], None
     elif text in TEXT_REPOS:
         repo = TEXT_REPOS[text]
@@ -47,14 +58,17 @@ def components(args):
         return
     yield "sand-ai/MAGI-2-TurboVAED", "turbo_vae", ["*"], None
     yield "earlab/EAR_VAE", "", ["pretrained_weight/ear_vae_44k.pyt"], "ear_vae.pyt"
-    if args.i2v:
-        yield "Wan-AI/Wan2.2-TI2V-5B", "", ["Wan2.2_VAE.pth"], None
+    if args.i2v or args.r2v:
+        yield WAN
+    if args.r2v and text != "bf16":
+        yield QWEN_REPO, VISION_FOLDER, VISION_FILES, None
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--format", choices=VARIANTS, default="int4")
     parser.add_argument("--i2v", action="store_true", help="Also download the Wan first-frame encoder")
+    parser.add_argument("--r2v", action="store_true", help="Include the Wan and Qwen vision encoders for references")
     parser.add_argument("--models-dir", type=Path, default=Path(__file__).absolute().parents[2] / "models/magi2")
     parser.add_argument("--text-encoder", type=str.lower, choices=[*TEXT_REPOS, *GGUF, "skip"], default="bf16",
                         help="Qwen3.5-27B checkpoint. Use skip to keep a local installation.")
@@ -62,20 +76,32 @@ def main():
     scope.add_argument("--components-only", action="store_true", help="Skip the transformer")
     scope.add_argument("--text-only", action="store_true", help="Only install the selected text encoder")
     scope.add_argument("--tokenizer-only", action="store_true", help="For a GGUF you already own")
+    scope.add_argument("--r2v-only", action="store_true", help="Add reference encoders to an existing installation")
     parser.add_argument("--dry-run", action="store_true", help="Report sizes from Hub metadata without downloading weights")
     args = parser.parse_args()
     if args.text_only and args.text_encoder == "skip":
         parser.error("--text-only needs a text encoder")
+    if (args.text_only or args.tokenizer_only) and args.r2v:
+        parser.error("Use --r2v-only for reference encoders or omit the text-only option")
     root = args.models_dir.resolve()
     total = existing = 0
     api = HfApi()
     plan = []
     for repo, folder, patterns, rename in components(args):
         dest = root / folder
-        rev = {"revision": QWEN_REVISION} if folder == "qwen35-tokenizer" else {}
+        rev = {"revision": QWEN_REVISION} if folder in ("qwen35-tokenizer", VISION_FOLDER) else {}
         info = api.model_info(repo, files_metadata=True, **rev)
         files = {f.rfilename: f.size for f in info.siblings
                  if any(fnmatchcase(f.rfilename, p) for p in patterns)}
+        if folder == VISION_FOLDER:
+            if not set(VISION_FILES).issubset(files):
+                raise SystemExit(f"Missing Qwen vision assets at {QWEN_REVISION}.")
+            # A full BF16 installation already has the vision tower.
+            full = root / "text_encoder"
+            if all((full / name).is_file() and (full / name).stat().st_size == length
+                   for name, length in files.items()):
+                print("Using Qwen vision weights in text_encoder/")
+                continue
         if folder in VARIANTS.values():
             required = {"model.safetensors.index.json", "audio_latent_stats.safetensors"}
             required.update(f"model-{i:05d}-of-00041.safetensors" for i in range(1, 42))

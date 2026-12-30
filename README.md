@@ -14,15 +14,17 @@ ComfyUI plugin for the Sand AI MAGI-2 audio-video model, using the INT4 ConvRot 
 - Local PyTorch inference with streamed MoE experts; no external API or serving process.
 - Automatic memory planning for 8 GiB to 40+ GiB GPUs, including high-resolution token reservations and OOM-safe tiled decoding.
 - Selectable attention backends: `Default` (SDPA), `FlashAttention-2`, `SageAttention`, `Sol Sparse`, `Spark Sparse`.
+- Optional R2V reference conditioning (images, videos, audio) with the Glut MAGI-2 Reference node.
 - Optional DMD2 LoRA support.
 
 ## 📝 Node Reference
 
-The plugin exposes one node: `GlutMAGI2Generate` / **Glut MAGI-2 Generate**.
+The plugin exposes two nodes: `GlutMAGI2Generate` / **Glut MAGI-2 Generate** and the optional `GlutMAGI2Reference` / **Glut MAGI-2 Reference**.
 
-| Inputs | Outputs |
-| --- | --- |
-| `model`, `lora`, `prompt`, `width`, `height`, `seconds`, `fps`, `steps`, `attention_backend`, `spark_keep_percent`, `video_decoder`, `audio_decoder`; optional `vae`, `seed`, `image` | `images` (`IMAGE`), `audio` (`AUDIO`), `fps` (`FLOAT`) |
+| Node | Inputs | Outputs |
+| --- | --- | --- |
+| `GlutMAGI2Generate` / Glut MAGI-2 Generate | `model`, `lora`, `prompt`, `width`, `height`, `seconds`, `fps`, `steps`, `attention_backend`, `spark_keep_percent`, `video_decoder`, `audio_decoder`; optional `vae`, `seed`, `image`, `references` | `images` (`IMAGE`), `audio` (`AUDIO`), `fps` (`FLOAT`) |
+| `GlutMAGI2Reference` / Glut MAGI-2 Reference | optional `references`, `image`, `video`, `frames`, `fps`, `audio`, `include_video_audio` | `references` (`MAGI2_REFERENCES`) |
 
 - `model` — transformer folder under `models/magi2` (default `MAGI-2-INT4-ConvRot`).
 - `lora` — optional LoRA filename under `models/magi2/lora` or `models/loras`; `None` (default) disables LoRA.
@@ -31,7 +33,18 @@ The plugin exposes one node: `GlutMAGI2Generate` / **Glut MAGI-2 Generate**.
 - `seconds` / `fps` / `steps` — clip length (0.1–30 s), frame rate (12.5 or 25 fps), Euler steps (1–100, 16 default).
 - `attention_backend` / `spark_keep_percent` — sparse/optimized attention selection (see below).
 - `video_decoder` / `audio_decoder` — `turbo_vae` and `ear_vae.pyt`; optional `vae` (`Wan2.2_VAE.pth`) enables first-frame encoding with `image`.
+- Optional `references` — R2V reference bundle from `Glut MAGI-2 Reference` (images/videos/audio, slot order `ref_1`, `ref_2`, ...).
 - Outputs connect directly to ComfyUI **Create Video** and **Save Video**.
+
+### R2V reference node
+
+Connect reference material to `GlutMAGI2Reference` and pass its `references` output to `GlutMAGI2Generate.references`. One node adds one slot (or one image batch = multiple image slots); chain the `references` input for more slots.
+
+- `image` — a reference image or image batch (each image becomes an independent slot).
+- `video` — a ComfyUI `VIDEO` input (2–30 s); `frames` + `fps` — an image sequence instead of `VIDEO`.
+- `audio` — standalone reference audio, or the audio track paired with the reference video; `include_video_audio` uses the VIDEO input's embedded audio.
+- Visual references condition Qwen3.5-27B through `qwen35-vision/` (bundled Qwen3.5 vision tower when transformers 5.17+ is unavailable) and the diffusion sampler through Wan2.2 VAE reference latents; audio references use the EAR VAE encoder.
+- Use prompt slot labels like `ref_1`, `ref_2` (aliases `@Image1`, `@Video1`, `@Audio1`, `@Ref1` are also accepted).
 
 Model names are discovered on demand through `GET /extensions/ComfyUI-Glut-MAGI2/models`; `INPUT_TYPES` and validation never scan model directories.
 
@@ -46,7 +59,8 @@ ComfyUI/models/magi2/
     qwen35-tokenizer/             # config.json, tokenizer.json, tokenizer_config.json, chat_template.jinja
     turbo_vae/                    # config.json + model.safetensors (Turbo-VAED)
     ear_vae.pyt                   # EAR VAE 44 kHz decoder (renamed from ear_vae_44k.pyt)
-    Wan2.2_VAE.pth                # first-frame encoder only (i2v)
+    Wan2.2_VAE.pth                # first-frame encoder (i2v) and reference-image/video encoder
+    qwen35-vision/                # Qwen3.5-27B vision weights + processor configs (visual R2V references)
 ```
 
 Only one transformer checkpoint is required. INT4 ConvRot is the default; NVFP4, W4A8 ConvRot and INT8 ConvRot checkpoints are also supported. The shared text encoder and decoders add about 20.6 GB with the q4_k_m GGUF text encoder (INT4 ConvRot setup ≈ 265.4 GB) or ≈ 56.6 GB with BF16 Qwen3.5-27B.
@@ -70,7 +84,7 @@ mv _ear_vae/pretrained_weight/ear_vae_44k.pyt ear_vae.pyt && rm -rf _ear_vae
 hf download Wan-AI/Wan2.2-TI2V-5B Wan2.2_VAE.pth --revision 921dbaf3f1674a56f47e83fb80a34bac8a8f203e --local-dir .
 ```
 
-The offline helper `download.py` can also install a full layout, e.g. `python download.py --format int4 --i2v --text-encoder q4_k_m --dry-run`. The plugin never downloads models or tokenizer files at runtime: missing files raise a readable error.
+The offline helper `download.py` can also install a full layout, e.g. `python download.py --format int4 --i2v --text-encoder q4_k_m --dry-run` (add `--r2v-only` to an existing installation to fetch the Wan VAE and `qwen35-vision/`). The plugin never downloads models or tokenizer files at runtime: missing files raise a readable error.
 
 ### Text encoder formats
 

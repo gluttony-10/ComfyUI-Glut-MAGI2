@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 TOKENIZER_FILES = ["config.json", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja"]
+VISION_FOLDER = "qwen35-vision"
 QWEN_REPO = "Qwen/Qwen3.5-27B"
 QWEN_REVISION = "81a287ca484a5e71148f5beb7f367bb5286d70f9"
 QUANTS = {"fp8", "awq", "gptq"}
@@ -30,6 +31,10 @@ def is_gguf(path):
 
 
 def _folder(path):
+    # This intentionally partial Qwen download has a full weight index but
+    # only the shard containing the vision tower. Never offer it as a 27B LM.
+    if path.name == VISION_FOLDER:
+        return False
     if not ((path / "model.safetensors.index.json").is_file() or (path / "model.safetensors").is_file()):
         return False
     try:
@@ -42,7 +47,7 @@ def _folder(path):
 def discover(roots, budget=2048):
     """Scan flat files and one level of encoder folders, including symlinks.
 
-    Note: bounded enumeration (at most ``budget`` entries inspected across all roots);
+    RH: bounded enumeration (at most ``budget`` entries inspected across all roots);
     only called at execution time or by the refresh route, never from schema/validation.
     """
     result = {}
@@ -65,15 +70,27 @@ def discover(roots, budget=2048):
                 return result
             if child.name.startswith("."):
                 continue
-            if is_gguf(child) or _folder(child):
-                add(child)
-            elif child.is_dir():
+            try:
+                if is_gguf(child) or _folder(child):
+                    add(child)
+                    continue
+            except OSError:
+                continue
+            if child.is_dir():
+                try:
+                    if (child / "model.safetensors.index.json").is_file() or (child / "model.safetensors").is_file():
+                        continue
+                except OSError:
+                    continue
                 for nested in sorted(child.iterdir()):
                     inspected += 1
                     if inspected > budget:
                         return result
-                    if is_gguf(nested) or _folder(nested):
-                        add(nested)
+                    try:
+                        if is_gguf(nested) or _folder(nested):
+                            add(nested)
+                    except OSError:
+                        continue
     return result
 
 
@@ -101,14 +118,14 @@ def tokenizer_directory(path, roots=()):
     """GGUF only carries weights here. Reuse local Qwen tokenizer assets first."""
     parent = path.parent if path.is_file() else path
     for root in [parent, *roots]:
-        for candidate in (root, root / "text_encoder", root / "qwen35-tokenizer"):
+        for candidate in (root, root / "text_encoder", root / "qwen35-tokenizer", root / VISION_FOLDER):
             if all((candidate / file).is_file() for file in TOKENIZER_FILES):
                 try:
                     config_for(candidate)
                     return candidate
                 except (ValueError, OSError):
                     continue
-    # Note: 运行时不再访问 Hugging Face 自动下载 tokenizer；必须由运维预置本地文件。
+    # RH: 运行时不再访问 Hugging Face 自动下载 tokenizer；必须由运维预置本地文件。
     raise RuntimeError("Missing Qwen3.5-27B tokenizer. Place config.json, tokenizer.json, "
                        "tokenizer_config.json and chat_template.jinja beside the encoder "
                        "(or under models/magi2/qwen35-tokenizer) before running offline. "

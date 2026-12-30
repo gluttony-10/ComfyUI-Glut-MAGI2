@@ -118,9 +118,10 @@ class EncoderTests(unittest.TestCase):
             self.assertEqual(opts["rh_resource_model_picker"], "LORA")
 
     def test_single_node_and_adaptive(self):
-        self.assertEqual(list(self.nodes.NODE_CLASS_MAPPINGS), ["GlutMAGI2Generate"])
+        self.assertEqual(list(self.nodes.NODE_CLASS_MAPPINGS), ["GlutMAGI2Generate", "GlutMAGI2Reference"])
         self.assertEqual(self.nodes.NODE_DISPLAY_NAME_MAPPINGS,
-                         {"GlutMAGI2Generate": "Glut MAGI-2 Generate"})
+                         {"GlutMAGI2Generate": "Glut MAGI-2 Generate",
+                          "GlutMAGI2Reference": "Glut MAGI-2 Reference"})
         self.assertNotIn("MAGI2BlockSwap", self.nodes.NODE_CLASS_MAPPINGS)
         swap, tile = self.nodes._adaptive_settings(82.3, 200.0)
         self.assertEqual((swap.experts_per_batch, swap.token_chunk, swap.prefetch,

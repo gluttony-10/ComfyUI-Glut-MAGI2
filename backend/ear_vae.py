@@ -28,9 +28,9 @@
 # transposed-convolution upsampling, a rotary self-attention transformer before the decoder), the attention in
 # FlashAttention; the encoder returns the posterior mean; the latents are normalized for MAGI-2.
 
-# Modified for ComfyUI-Glut-MAGI2 (derived from ComfyUI-MAGI2Wrapper): load only decoder weights, use native
-# PyTorch SDPA, and process convolutional activations in overlapping chunks.
-"""Decode 64-channel MAGI-2 audio latents into 44.1 kHz stereo waveforms."""
+# Modified for ComfyUI-MAGI2Wrapper: separate encoder/decoder weight loading,
+# native PyTorch SDPA, and overlapping chunked convolution for bounded VRAM.
+"""Encode/decode 44.1 kHz stereo waveforms <-> 64-channel MAGI-2 audio latents."""
 
 import math
 from functools import reduce
@@ -83,6 +83,36 @@ class ResidualUnit(nn.Module):
 
     def forward(self, x):
         return x + self.layers(x)
+
+
+class EncoderBlock(nn.Module):
+    def __init__(self, in_channels, out_channels, stride):
+        super().__init__()
+        self.layers = nn.Sequential(
+            ResidualUnit(in_channels, dilation=1),
+            ResidualUnit(in_channels, dilation=3),
+            ResidualUnit(in_channels, dilation=9),
+            SnakeBeta(in_channels),
+            WNConv1d(in_channels, out_channels, kernel_size=2 * stride, stride=stride, padding=math.ceil(stride / 2)),
+        )
+
+    def forward(self, x):
+        return self.layers(x)
+
+
+class OobleckEncoder(nn.Module):
+    """[B, in_channels, S] -> [B, latent_dim, S / prod(strides)]."""
+
+    def __init__(self, in_channels, channels, latent_dim, c_mults, strides):
+        super().__init__()
+        widths = [channels * m for m in [1] + c_mults]
+        layers = [WNConv1d(in_channels, widths[0], kernel_size=7, padding=3)]
+        layers += [EncoderBlock(widths[i], widths[i + 1], strides[i]) for i in range(len(strides))]
+        layers += [SnakeBeta(widths[-1]), WNConv1d(widths[-1], latent_dim, kernel_size=3, padding=1)]
+        self.layers = nn.Sequential(*layers)
+
+    def forward(self, x):
+        return self.layers(x)
 
 
 class DecoderBlock(nn.Module):
@@ -272,6 +302,64 @@ class AudioDecoder(nn.Module):
             samples[..., start * 1024:end * 1024].copy_(decoded[..., (start - left) * 1024:(end - left) * 1024])
             del decoded
         return samples
+
+
+class AudioEncoder(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.encoder = OobleckEncoder(2, 128, 128, [1, 2, 4, 8, 16], [2, 4, 4, 4, 8])
+
+    def forward(self, waveform, chunk=128, halo=16, interrupt=None):
+        """[B, 2, S] waveform -> [B, S // 1024, 64] unnormalized CPU latents in bounded chunks."""
+        if waveform.ndim != 3 or waveform.shape[1] != 2:
+            raise ValueError(f"Expected stereo waveform [B, 2, S], got {tuple(waveform.shape)}")
+        n = waveform.shape[-1] // 1024
+        if n < 1:
+            raise ValueError("Reference audio must contain at least 1024 samples at 44.1 kHz")
+        device = next(self.parameters()).device
+        out = torch.empty(waveform.shape[0], n, 64, dtype=torch.float32, device="cpu")
+        for start in range(0, n, chunk):
+            if interrupt:
+                interrupt()
+            end = min(start + chunk, n)
+            left = max(0, start - halo)
+            # Keep the trailing partial 1024-sample window whenever the
+            # context reaches the end, even on the penultimate chunk.
+            right_samples = (end + halo) * 1024 if end + halo < n else waveform.shape[-1]
+            piece = waveform[:, :, left * 1024 : right_samples].to(device=device, dtype=torch.float32)
+            mean, _ = self.encoder(piece).chunk(2, dim=1)
+            out[:, start:end].copy_(mean[:, :, start - left : end - left].transpose(1, 2).cpu())
+            del piece, mean
+        return out
+
+
+def load_encoder(path, device):
+    weights = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    with torch.device("meta"):
+        model = AudioEncoder()
+    model.load_state_dict({k: v for k, v in weights.items() if k.startswith("encoder.")}, assign=True)
+    for layer in list(model.modules()):
+        if isinstance(layer, (nn.Conv1d, nn.ConvTranspose1d)):
+            remove_parametrizations(layer, "weight", leave_parametrized=True)
+    del weights
+    return model.eval().requires_grad_(False).to(device)
+
+
+def normalize_latents(latents, stats):
+    """Apply MAGI-2 per-channel audio latent normalization `(z - mean) / std`."""
+    stats = load_file(stats)
+    mean = stats["mean"].float().reshape(1, 64).to(latents.device)
+    std = stats["std"].float().reshape(1, 64).to(latents.device)
+    return (latents.float() - mean) / std
+
+
+def encode(path, waveform, device, stats=None, interrupt=None):
+    """Encode [2, S] stereo 44.1 kHz waveform to CPU [A, 64] latents."""
+    model = load_encoder(path, device)
+    latents = model(waveform[None], interrupt=interrupt)[0]
+    if stats is not None:
+        latents = normalize_latents(latents, stats)
+    return latents
 
 
 def decode(path, stats, audio, device, interrupt=None):

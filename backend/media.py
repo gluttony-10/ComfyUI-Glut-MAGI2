@@ -151,3 +151,118 @@ def encode_frame(path, image, width, height, device):
     pixels = (2 * pixels - 1).bfloat16().float()
     model = load_encoder(path, device)
     return model(pixels[None].to(device))[0].cpu()
+
+
+def _vae_frames_input(frames):
+    """[T, H, W, 3] uint8 -> [1, 3, T, H, W] CPU fp32 in [-1, 1] (upstream _vae_input)."""
+    return torch.as_tensor(frames).permute(3, 0, 1, 2).unsqueeze(0).to(torch.float32).div_(127.5).sub_(1.0)
+
+
+@torch.inference_mode()
+def encode_references(references, vae_path, audio_path, device, *, stats_path=None, interrupt=None, progress=None):
+    """Encode a ReferenceBundle into CPU ReferenceLatents, loading each codec only if needed.
+
+    Images and videos are encoded with Wan2.2 VAE; audio tracks are encoded with
+    EAR-VAE. When `stats_path` is omitted, audio latents are returned unnormalized
+    so the sampler normalizes them with the selected model's audio_latent_stats.
+    """
+    from .references import (
+        ReferenceBundle,
+        ReferenceLatents,
+        check_limits,
+        prepare_reference_audio,
+        prepare_reference_image,
+        prepare_reference_video,
+        split_groups,
+        validate_reference_latents,
+    )
+
+    if not isinstance(references, ReferenceBundle):
+        raise TypeError(f"Expected ReferenceBundle, got {type(references).__name__}")
+    check_limits(references.groups)
+    image_groups, video_groups, audio_tracks, parents = split_groups(references.groups)
+    total = len(image_groups) + len(video_groups) + len(audio_tracks)
+    done = 0
+    if progress:
+        progress(0, max(1, total))
+
+    ref_images = []
+    ref_videos = []
+    if image_groups or video_groups:
+        if vae_path is None:
+            raise ValueError("A Wan 2.2 VAE checkpoint is required to encode reference images or videos")
+        if video_groups:
+            from .vae2_2 import load_video_encoder
+            encoder = load_video_encoder(vae_path, device)
+            try:
+                for group in image_groups:
+                    if interrupt:
+                        interrupt()
+                    frames = _vae_frames_input(prepare_reference_image(group.image))
+                    ref_images.append(encoder(frames, interrupt=interrupt)[0].cpu())
+                    done += 1
+                    if progress:
+                        progress(done, total)
+                for group in video_groups:
+                    if interrupt:
+                        interrupt()
+                    frames = _vae_frames_input(prepare_reference_video(group.video_frames, group.video_fps))
+                    ref_videos.append(encoder(frames, interrupt=interrupt)[0].cpu())
+                    done += 1
+                    if progress:
+                        progress(done, total)
+            finally:
+                del encoder
+        else:
+            from .vae2_2 import load_encoder
+            encoder = load_encoder(vae_path, device)
+            try:
+                for group in image_groups:
+                    if interrupt:
+                        interrupt()
+                    frames = _vae_frames_input(prepare_reference_image(group.image))
+                    ref_images.append(encoder(frames[:, :, 0].to(device))[0].cpu())
+                    done += 1
+                    if progress:
+                        progress(done, total)
+            finally:
+                del encoder
+        if torch.device(device).type == "cuda":
+            torch.cuda.empty_cache()
+
+    ref_audios = []
+    if audio_tracks:
+        if audio_path is None:
+            raise ValueError("An EAR-VAE checkpoint is required to encode reference audio")
+        from .ear_vae import load_encoder as load_audio_encoder, normalize_latents
+
+        audio_file = Path(audio_path)
+        if audio_file.is_dir():
+            audio_file = audio_file / "pretrained_weight" / "ear_vae_44k.pyt"
+        encoder = load_audio_encoder(audio_file, device)
+        try:
+            for track in audio_tracks:
+                if interrupt:
+                    interrupt()
+                waveform = prepare_reference_audio(track)
+                latent = encoder(waveform[None], interrupt=interrupt)[0]
+                if stats_path is not None:
+                    latent = normalize_latents(latent, stats_path)
+                ref_audios.append(latent.cpu())
+                done += 1
+                if progress:
+                    progress(done, total)
+        finally:
+            del encoder
+        if torch.device(device).type == "cuda":
+            torch.cuda.empty_cache()
+
+    result = ReferenceLatents(
+        audios=ref_audios,
+        images=ref_images,
+        videos=ref_videos,
+        audio_parents=parents,
+        audio_normalized=(stats_path is not None) or not ref_audios,
+    )
+    validate_reference_latents(result)
+    return result

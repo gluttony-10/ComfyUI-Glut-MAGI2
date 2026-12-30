@@ -347,6 +347,60 @@ def _dimensions():
     }
 
 
+class GlutMAGI2Reference:
+    CATEGORY = "MAGI-2"
+    RETURN_TYPES = ("MAGI2_REFERENCES",)
+    RETURN_NAMES = ("references",)
+    FUNCTION = "add"
+    DESCRIPTION = (
+        "Add R2V reference material in slot order (ref_1, ref_2, ...): a reference image or image batch "
+        "(each image becomes a slot), a video (VIDEO or IMAGE frames + fps, optionally paired with audio), "
+        "or a standalone audio clip. Chain via the references input for multiple slots; connect the output "
+        "to Glut MAGI-2 Generate."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"optional": {
+            "references": ("MAGI2_REFERENCES", {"tooltip": "Previous reference chain to append after."}),
+            "image": ("IMAGE", {"tooltip": "Reference image or batch; each image becomes an independent slot."}),
+            "video": ("VIDEO", {"tooltip": "ComfyUI VIDEO reference (2-30 s), e.g. from Load Video."}),
+            "frames": ("IMAGE", {"tooltip": "Reference video frames [T,H,W,3] at fps (2-30 s); use instead of video."}),
+            "fps": ("FLOAT", {"default": 12.5, "min": 1.0, "max": 120.0, "step": 0.5,
+                "tooltip": "Frame rate of 'frames'; ignored when a VIDEO input supplies its own frame rate."}),
+            "audio": ("AUDIO", {"tooltip": "Standalone reference audio (2-30 s), or the audio paired with the reference video."}),
+            "include_video_audio": ("BOOLEAN", {"default": True,
+                "tooltip": "Use the VIDEO input's embedded audio when no separate audio is connected."}),
+        }}
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, fps=None):
+        import math
+        if fps is not None and (isinstance(fps, bool) or not isinstance(fps, (int, float))
+                                or not math.isfinite(fps) or fps <= 0):
+            return "Reference video fps must be positive and finite."
+        return True
+
+    def add(self, references=None, image=None, video=None, frames=None, fps=12.5, audio=None, include_video_audio=True):
+        from .backend.references import append_audio_reference, append_image_references, append_video_reference
+
+        has_image = image is not None
+        has_video = video is not None or frames is not None
+        has_audio = audio is not None
+        if has_image and (has_video or has_audio):
+            raise ValueError("Connect reference image, video/frames, or audio separately (or chain references).")
+        if video is not None and frames is not None:
+            raise ValueError("Connect either 'video' or 'frames', not both.")
+        if has_image:
+            return (append_image_references(image, previous=references),)
+        if has_video:
+            return (append_video_reference(video=video, frames=frames, fps=float(fps), audio=audio,
+                                           include_video_audio=bool(include_video_audio), previous=references),)
+        if has_audio:
+            return (append_audio_reference(audio, previous=references),)
+        raise ValueError("Connect at least one of image, video, frames or audio.")
+
+
 class GlutMAGI2Generate:
     CATEGORY = "MAGI-2"
     RETURN_TYPES = ("IMAGE", "AUDIO", "FLOAT")
@@ -356,6 +410,7 @@ class GlutMAGI2Generate:
         "Single-node MAGI-2 audio-video generation: encodes the prompt with Qwen3.5-27B, "
         "optionally encodes the first frame with Wan2.2 VAE, runs the joint Euler sampler "
         "streaming INT4 ConvRot weights, and decodes pictures/audio with Turbo-VAED and EAR VAE. "
+        "Optional R2V references from Glut MAGI-2 Reference condition the prompt, sampling and output. "
         "Streaming batches, token chunks, VRAM cache and decode tiling adapt automatically to the "
         "GPU and host memory configuration. Connect images, audio and fps to ComfyUI Create Video."
     )
@@ -384,6 +439,7 @@ class GlutMAGI2Generate:
             "seed": ("INT", {"default": 42, "min": 0, "max": 0xffffffffffffffff, "control_after_generate": True,
                 "tooltip": "Random seed for the initial video/audio noise (0 to 2^64-1)."}),
             "image": ("IMAGE", {"tooltip": "Optional first-frame image (IMAGE) for image-to-video. Center-cropped to width x height and encoded with Wan2.2 VAE; leave unconnected for text-to-video."}),
+            "references": ("MAGI2_REFERENCES", {"tooltip": "Optional R2V references from Glut MAGI-2 Reference; conditions Qwen on ref_1, ref_2, ... and the diffusion sampler on the encoded reference latents."}),
         }}
 
     @classmethod
@@ -408,10 +464,11 @@ class GlutMAGI2Generate:
 
     def generate(self, model, prompt, width, height, seconds, fps, steps,
                  video_decoder, audio_decoder, attention_backend="Default", spark_keep_percent=50,
-                 vae="Wan2.2_VAE.pth", seed=42, lora="", image=None):
+                 vae="Wan2.2_VAE.pth", seed=42, lora="", image=None, references=None):
         from comfy import model_management as mm
         from comfy.utils import ProgressBar
         from .backend import media, text as text_backend
+        from .backend.references import ReferenceBundle, reference_token_count
         from .backend.sampler import lengths, sample
         from .backend.stream import release_cache
         from .backend.weights import inspect_checkpoint
@@ -447,6 +504,11 @@ class GlutMAGI2Generate:
             log.info("MAGI-2 LoRA loaded: %s (rank=%d alpha=%.1f scale=%.4g, %d adapters)",
                      lora, lora_meta["rank"], lora_meta["alpha"], lora_meta["scale"],
                      lora_meta["adapters"])
+        if references is not None:
+            if not isinstance(references, ReferenceBundle):
+                raise TypeError(f"Expected MAGI2_REFERENCES bundle, got {type(references).__name__}")
+            if not references.groups:
+                references = None
         stats_path = root / "audio_latent_stats.safetensors"
         if not stats_path.is_file():
             raise FileNotFoundError(f"Missing audio_latent_stats.safetensors in {root}")
@@ -455,7 +517,7 @@ class GlutMAGI2Generate:
         text_path = _path("text_encoder", "auto")
         video_path = _path("video_decoder", video_decoder)
         audio_path = _path("audio_decoder", audio_decoder)
-        vae_path = _path("vae", vae) if image is not None else None
+        vae_path = _path("vae", vae) if (image is not None or (references is not None and references.has_visual)) else None
 
         device = mm.get_torch_device()
         vram_gb, host_gb = _device_memory_gb(device), _host_memory_gb()
@@ -475,26 +537,42 @@ class GlutMAGI2Generate:
             first_frame = media.encode_frame(vae_path, image, width, height, device)
             interrupt()
 
-        device, interrupt = _prepare(3)
+        reserve = 5 if (references is not None and references.has_visual) else 3
+        device, interrupt = _prepare(reserve)
         bar = ProgressBar(text_backend.FEATURE_LAYER + 1)
         features = text_backend.encode_text(
             text_path, prompt, device, interrupt=interrupt,
-            progress=bar.update_absolute, roots=_text_roots(),
+            progress=bar.update_absolute, roots=_text_roots(), references=references,
         )
+
+        ref_latents = None
+        if references is not None:
+            device, interrupt = _prepare(4)
+            ref_latents = media.encode_references(
+                references, vae_path, audio_path, device, interrupt=interrupt,
+            )
+            interrupt()
         t_latents, a_latents = lengths(seconds, fps)
         video_tokens = t_latents * (height // 16) * (width // 16)
-        total_tokens = video_tokens + a_latents + len(features)
-        log.info(
-            "MAGI-2 sequence: %d tokens (%d video, %d audio, %d text), %dx%d %.1fs @ %.1f fps",
-            total_tokens, video_tokens, a_latents, len(features), width, height, seconds, fps,
-        )
+        ref_tokens = reference_token_count(ref_latents)
+        total_tokens = video_tokens + a_latents + len(features) + ref_tokens
+        if ref_tokens:
+            log.info(
+                "MAGI-2 sequence: %d tokens (%d video, %d audio, %d text, %d reference), %dx%d %.1fs @ %.1f fps",
+                total_tokens, video_tokens, a_latents, len(features), ref_tokens, width, height, seconds, fps,
+            )
+        else:
+            log.info(
+                "MAGI-2 sequence: %d tokens (%d video, %d audio, %d text), %dx%d %.1fs @ %.1f fps",
+                total_tokens, video_tokens, a_latents, len(features), width, height, seconds, fps,
+            )
 
         device, interrupt = _prepare(8 + swap.vram_cache_gb)
         bar = ProgressBar(40 * steps)
         video, audio = sample(
             root, swap, features, width, height, seconds, fps, steps, seed, device,
             first_frame=first_frame, progress=bar.update_absolute, interrupt=interrupt, files=files,
-            lora=lora_data,
+            lora=lora_data, references=ref_latents,
         )
         # Sampling returns CPU latents; release the streaming weight cache before decoding.
         release_cache(device)
@@ -516,6 +594,7 @@ class GlutMAGI2Generate:
 
 _REGISTRY = [
     (GlutMAGI2Generate, "Glut MAGI-2 Generate"),
+    (GlutMAGI2Reference, "Glut MAGI-2 Reference"),
 ]
 NODE_CLASS_MAPPINGS = {cls.__name__: cls for cls, _ in _REGISTRY}
 NODE_DISPLAY_NAME_MAPPINGS = {cls.__name__: title for cls, title in _REGISTRY}

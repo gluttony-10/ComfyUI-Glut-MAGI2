@@ -14,15 +14,17 @@ ComfyUI 插件：在单张 GPU 上运行 Sand AI MAGI-2 音视频模型，使用
 - 本地 PyTorch 流式推理，不调用外部 API 或独立服务。
 - 针对 8 GiB 至 40+ GiB 显存自动规划内存，包括高分辨率 token 预留与 OOM 自动降 tile 解码。
 - 可选注意力后端：`Default`（SDPA）、`FlashAttention-2`、`SageAttention`、`Sol Sparse`、`Spark Sparse`。
+- 可选 R2V 参考条件（图片、视频、音频），通过 Glut MAGI-2 Reference 节点接入。
 - 可选 DMD2 LoRA 支持。
 
 ## 📝 节点参考
 
-插件只暴露一个节点：`GlutMAGI2Generate` / **Glut MAGI-2 Generate**。
+插件暴露两个节点：`GlutMAGI2Generate` / **Glut MAGI-2 Generate** 与可选的 `GlutMAGI2Reference` / **Glut MAGI-2 Reference**。
 
-| 输入 | 输出 |
-| --- | --- |
-| `model`、`lora`、`prompt`、`width`、`height`、`seconds`、`fps`、`steps`、`attention_backend`、`spark_keep_percent`、`video_decoder`、`audio_decoder`；可选 `vae`、`seed`、`image` | `images`（`IMAGE`）、`audio`（`AUDIO`）、`fps`（`FLOAT`） |
+| 节点 | 输入 | 输出 |
+| --- | --- | --- |
+| `GlutMAGI2Generate` / Glut MAGI-2 Generate | `model`、`lora`、`prompt`、`width`、`height`、`seconds`、`fps`、`steps`、`attention_backend`、`spark_keep_percent`、`video_decoder`、`audio_decoder`；可选 `vae`、`seed`、`image`、`references` | `images`（`IMAGE`）、`audio`（`AUDIO`）、`fps`（`FLOAT`） |
+| `GlutMAGI2Reference` / Glut MAGI-2 Reference | 可选 `references`、`image`、`video`、`frames`、`fps`、`audio`、`include_video_audio` | `references`（`MAGI2_REFERENCES`） |
 
 - `model` —— `models/magi2` 下的 transformer 目录（默认 `MAGI-2-INT4-ConvRot`）。
 - `lora` —— 可选的 LoRA 文件名，解析于 `models/magi2/lora` 或 `models/loras`；默认 `None` 表示不启用。
@@ -31,7 +33,18 @@ ComfyUI 插件：在单张 GPU 上运行 Sand AI MAGI-2 音视频模型，使用
 - `seconds` / `fps` / `steps` —— 时长（0.1–30 秒）、帧率（12.5 或 25 fps）、Euler 步数（1–100，默认 16）。
 - `attention_backend` / `spark_keep_percent` —— 注意力后端选择（见下文）。
 - `video_decoder` / `audio_decoder` —— `turbo_vae` 与 `ear_vae.pyt`；可选 `vae`（`Wan2.2_VAE.pth`）配合 `image` 启用首帧编码。
+- 可选 `references` —— 来自 `Glut MAGI-2 Reference` 的 R2V 参考包（图片/视频/音频，槽位顺序 `ref_1`、`ref_2`…）。
 - 三个输出可直接接入 ComfyUI 内置 **Create Video** / **Save Video**。
+
+### R2V 参考节点
+
+把参考素材接到 `GlutMAGI2Reference`，再把其 `references` 输出接到 `GlutMAGI2Generate.references`。一个节点添加一个槽位（图片 batch 会按张展开为多个槽位）；需要多个槽位时串联 `references` 输入。
+
+- `image` —— 参考图或图片 batch（每张图成为独立槽位）。
+- `video` —— ComfyUI `VIDEO` 输入（2–30 秒）；也可用 `frames` + `fps` 代替 `VIDEO`。
+- `audio` —— 独立参考音频，或与参考视频配对的音轨；`include_video_audio` 使用 `VIDEO` 输入的内嵌音频。
+- 视觉参考通过 `qwen35-vision/` 条件化 Qwen3.5-27B（Transformers 4.x 下使用内置 Qwen3.5 vision 实现），并通过 Wan2.2 VAE 编码为扩散参考 latent；音频参考使用 EAR VAE 编码器。
+- 提示词中使用 `ref_1`、`ref_2` 槽位标签（也兼容 `@Image1`、`@Video1`、`@Audio1`、`@Ref1` 别名）。
 
 模型名单经 `GET /extensions/ComfyUI-Glut-MAGI2/models` 按需下发；`INPUT_TYPES` 与校验阶段不扫描模型目录。
 
@@ -46,7 +59,8 @@ ComfyUI/models/magi2/
     qwen35-tokenizer/             # config.json、tokenizer.json、tokenizer_config.json、chat_template.jinja
     turbo_vae/                    # config.json + model.safetensors（Turbo-VAED）
     ear_vae.pyt                   # EAR VAE 44 kHz 解码器（由 ear_vae_44k.pyt 改名）
-    Wan2.2_VAE.pth                # 仅首帧编码（i2v）使用
+    Wan2.2_VAE.pth                # 首帧编码（i2v）及参考图/视频编码
+    qwen35-vision/                # Qwen3.5-27B 视觉权重 + processor 配置（视觉 R2V 参考）
 ```
 
 只需一种 transformer checkpoint，默认 INT4 ConvRot；同时支持 NVFP4、W4A8 ConvRot 与 INT8 ConvRot。共享文本编码器与解码器：使用 q4_k_m GGUF 文本编码器时约 20.6 GB（INT4 ConvRot 全套约 265.4 GB）；使用 BF16 Qwen3.5-27B 时约 56.6 GB。
@@ -70,7 +84,7 @@ mv _ear_vae/pretrained_weight/ear_vae_44k.pyt ear_vae.pyt && rm -rf _ear_vae
 hf download Wan-AI/Wan2.2-TI2V-5B Wan2.2_VAE.pth --revision 921dbaf3f1674a56f47e83fb80a34bac8a8f203e --local-dir .
 ```
 
-离线脚本 `download.py` 也可安装整套布局，例如 `python download.py --format int4 --i2v --text-encoder q4_k_m --dry-run`。插件运行时不下载模型或 tokenizer：缺少文件会抛出可读错误。
+离线脚本 `download.py` 也可安装整套布局，例如 `python download.py --format int4 --i2v --text-encoder q4_k_m --dry-run`（已有安装可加 `--r2v-only` 补 Wan VAE 与 `qwen35-vision/`）。插件运行时不下载模型或 tokenizer：缺少文件会抛出可读错误。
 
 ### 文本编码器格式
 

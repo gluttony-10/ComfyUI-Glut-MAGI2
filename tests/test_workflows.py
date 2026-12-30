@@ -24,7 +24,9 @@ def widget_order(node):
     with patch.object(nodes, "_choices", return_value=(["auto"],)):
         fields = nodes.NODE_CLASS_MAPPINGS[kind].INPUT_TYPES()
     ports = {p["name"] for p in node["inputs"]}
-    order = [k for k in (*fields["required"], *fields.get("optional", {})) if k not in ports]
+    order = [k for k in fields["required"] if k not in ports]
+    order.extend(k for k, spec in fields.get("optional", {}).items()
+                 if k not in ports and (isinstance(spec[0], list) or spec[0] in ("BOOLEAN", "INT", "FLOAT", "STRING")))
     if "seed" in order:
         order.insert(order.index("seed") + 1, "control_after_generate")
     return order
