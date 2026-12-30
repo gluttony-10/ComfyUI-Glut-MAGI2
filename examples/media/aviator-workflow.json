@@ -1,0 +1,335 @@
+{
+  "id": "4aec9f32-2dc3-46d2-bcfb-23644d857888",
+  "revision": 1,
+  "last_node_id": 5,
+  "last_link_id": 8,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [
+        26,
+        96
+      ],
+      "size": [
+        308,
+        392
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "slot_index": 1,
+          "links": null
+        }
+      ],
+      "title": "Choose your first frame",
+      "properties": {
+        "Node name for S&R": "LoadImage",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "aviator.png",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "aviator.png",
+        "upload": "image"
+      },
+      "color": "#253c51",
+      "bgcolor": "#1e2d3b"
+    },
+    {
+      "id": 2,
+      "type": "GlutMAGI2Generate",
+      "pos": [
+        400,
+        96
+      ],
+      "size": [
+        540,
+        604
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 1,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "slot_index": 1,
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "slot_index": 2,
+          "links": [
+            7
+          ]
+        }
+      ],
+      "title": "MAGI-2  ·  Generate video and audio",
+      "properties": {
+        "Node name for S&R": "GlutMAGI2Generate"
+      },
+      "widgets_values": [
+        "MAGI-2-NVFP4",
+        "None",
+        "A continuous cinematic close-up of a female pilot in the open cockpit of a red biplane flying above a sea of clouds at sunset. The camera rides with the plane. Wind whips her yellow silk scarf and lifts loose curls around her face. She glances toward the camera, breaks into a delighted smile and says clearly in English, \"You should see the view from up here.\" Then she looks back toward the horizon. The plane banks gently as glowing clouds drift behind her. Warm sunlight skims her cheek. Her voice is close and clear above the steady low rumble of a propeller engine and the rush of wind. No music, no captions.",
+        896,
+        512,
+        5.0,
+        12.5,
+        16,
+        "Default",
+        50,
+        "turbo_vae",
+        "ear_vae.pyt",
+        "Wan2.2_VAE.pth",
+        2026,
+        "fixed"
+      ],
+      "widgets_values_named": {
+        "model": "MAGI-2-NVFP4",
+        "lora": "None",
+        "prompt": "A continuous cinematic close-up of a female pilot in the open cockpit of a red biplane flying above a sea of clouds at sunset. The camera rides with the plane. Wind whips her yellow silk scarf and lifts loose curls around her face. She glances toward the camera, breaks into a delighted smile and says clearly in English, \"You should see the view from up here.\" Then she looks back toward the horizon. The plane banks gently as glowing clouds drift behind her. Warm sunlight skims her cheek. Her voice is close and clear above the steady low rumble of a propeller engine and the rush of wind. No music, no captions.",
+        "width": 896,
+        "height": 512,
+        "seconds": 5.0,
+        "fps": 12.5,
+        "steps": 16,
+        "attention_backend": "Default",
+        "spark_keep_percent": 50,
+        "video_decoder": "turbo_vae",
+        "audio_decoder": "ear_vae.pyt",
+        "vae": "Wan2.2_VAE.pth",
+        "seed": 2026,
+        "control_after_generate": "fixed"
+      },
+      "color": "#28443e",
+      "bgcolor": "#1a302c"
+    },
+    {
+      "id": 3,
+      "type": "CreateVideo",
+      "pos": [
+        1010,
+        96
+      ],
+      "size": [
+        280,
+        216
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 5
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 6,
+          "shape": 7
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 7,
+          "widget": {
+            "name": "fps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "slot_index": 0,
+          "links": [
+            8
+          ]
+        }
+      ],
+      "title": "Combine frames and audio",
+      "properties": {
+        "Node name for S&R": "CreateVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        12.5,
+        "auto",
+        "sRGB",
+        "auto",
+        "none"
+      ],
+      "widgets_values_named": {
+        "fps": 12.5,
+        "bit_depth": "auto",
+        "color_space": "sRGB",
+        "chroma_subsampling": "auto",
+        "codec": "none"
+      },
+      "color": "#483654",
+      "bgcolor": "#30263c"
+    },
+    {
+      "id": 4,
+      "type": "SaveVideo",
+      "pos": [
+        1350,
+        96
+      ],
+      "size": [
+        410,
+        420
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": null
+        }
+      ],
+      "title": "Preview and save MP4",
+      "properties": {
+        "Node name for S&R": "SaveVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "video/MAGI-2/aviator",
+        "mp4",
+        "auto",
+        "auto"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "video/MAGI-2/aviator",
+        "format": "mp4",
+        "format.codec": "auto",
+        "codec": "auto"
+      },
+      "color": "#483654",
+      "bgcolor": "#30263c"
+    },
+    {
+      "id": 5,
+      "type": "MarkdownNote",
+      "pos": [
+        26,
+        732
+      ],
+      "size": [
+        340,
+        300
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Note",
+      "properties": {},
+      "widgets_values": [
+        "High-memory render example (NVFP4, 896x512). The single Glut MAGI-2 node validates the requested model folder and adapts streaming batches, token chunks, VRAM cache and decode tiling to the GPU/host memory configuration; on smaller systems it automatically lowers the cache budgets."
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      2,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      6,
+      2,
+      1,
+      3,
+      1,
+      "AUDIO"
+    ],
+    [
+      7,
+      2,
+      2,
+      3,
+      2,
+      "FLOAT"
+    ],
+    [
+      8,
+      3,
+      0,
+      4,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

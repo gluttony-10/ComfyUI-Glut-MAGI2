@@ -1,0 +1,9 @@
+{
+ "experts_per_batch": 128,
+ "token_chunk": 4096,
+ "prefetch": true,
+ "fast_grouped_mm": true,
+ "ram_cache_gb": 0,
+ "vram_cache_gb": 75,
+ "tile_size": 0
+}

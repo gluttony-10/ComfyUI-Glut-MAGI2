@@ -1,0 +1,280 @@
+{
+  "id": "e9c7a18e-2ab9-49ed-b2f2-66c33f58c173",
+  "revision": 1,
+  "last_node_id": 4,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "GlutMAGI2Generate",
+      "pos": [
+        26,
+        96
+      ],
+      "size": [
+        540,
+        604
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": null,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "slot_index": 0,
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "slot_index": 1,
+          "links": [
+            2
+          ]
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "slot_index": 2,
+          "links": [
+            3
+          ]
+        }
+      ],
+      "title": "MAGI-2  ·  Generate video and audio",
+      "properties": {
+        "Node name for S&R": "GlutMAGI2Generate"
+      },
+      "widgets_values": [
+        "MAGI-2-INT4-ConvRot",
+        "None",
+        "A red fox walks from left to right across fresh snow at the edge of a pine forest. The camera tracks alongside at the height of its eyes in one continuous shot. Low morning sunlight catches the orange guard hairs on its back. Each paw sinks into the snow and lifts a little spray of powder. Dark pine trunks slide past in the background. Natural wildlife photography. A faint breeze moves through the pines, with a soft crunch in time with each footfall. No music or speech.",
+        640,
+        352,
+        5.0,
+        12.5,
+        16,
+        "Default",
+        50,
+        "turbo_vae",
+        "ear_vae.pyt",
+        "Wan2.2_VAE.pth",
+        42,
+        "fixed"
+      ],
+      "widgets_values_named": {
+        "model": "MAGI-2-INT4-ConvRot",
+        "lora": "None",
+        "prompt": "A red fox walks from left to right across fresh snow at the edge of a pine forest. The camera tracks alongside at the height of its eyes in one continuous shot. Low morning sunlight catches the orange guard hairs on its back. Each paw sinks into the snow and lifts a little spray of powder. Dark pine trunks slide past in the background. Natural wildlife photography. A faint breeze moves through the pines, with a soft crunch in time with each footfall. No music or speech.",
+        "width": 640,
+        "height": 352,
+        "seconds": 5.0,
+        "fps": 12.5,
+        "steps": 16,
+        "attention_backend": "Default",
+        "spark_keep_percent": 50,
+        "video_decoder": "turbo_vae",
+        "audio_decoder": "ear_vae.pyt",
+        "vae": "Wan2.2_VAE.pth",
+        "seed": 42,
+        "control_after_generate": "fixed"
+      },
+      "color": "#28443e",
+      "bgcolor": "#1a302c"
+    },
+    {
+      "id": 2,
+      "type": "CreateVideo",
+      "pos": [
+        660,
+        96
+      ],
+      "size": [
+        280,
+        216
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 2,
+          "shape": 7
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 3,
+          "widget": {
+            "name": "fps"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "slot_index": 0,
+          "links": [
+            4
+          ]
+        }
+      ],
+      "title": "Combine frames and audio",
+      "properties": {
+        "Node name for S&R": "CreateVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        12.5,
+        "auto",
+        "sRGB",
+        "auto",
+        "none"
+      ],
+      "widgets_values_named": {
+        "fps": 12.5,
+        "bit_depth": "auto",
+        "color_space": "sRGB",
+        "chroma_subsampling": "auto",
+        "codec": "none"
+      },
+      "color": "#483654",
+      "bgcolor": "#30263c"
+    },
+    {
+      "id": 3,
+      "type": "SaveVideo",
+      "pos": [
+        1000,
+        96
+      ],
+      "size": [
+        410,
+        420
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": null
+        }
+      ],
+      "title": "Preview and save MP4",
+      "properties": {
+        "Node name for S&R": "SaveVideo",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "video/MAGI-2/t2v",
+        "mp4",
+        "auto",
+        "auto"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "video/MAGI-2/t2v",
+        "format": "mp4",
+        "format.codec": "auto",
+        "codec": "auto"
+      },
+      "color": "#483654",
+      "bgcolor": "#30263c"
+    },
+    {
+      "id": 4,
+      "type": "MarkdownNote",
+      "pos": [
+        26,
+        732
+      ],
+      "size": [
+        540,
+        170
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Note",
+      "properties": {},
+      "widgets_values": [
+        "Edit the prompt, then queue the workflow. MAGI-2 runs in a single node and picks streaming batches, token chunks, VRAM cache and decode tiles automatically from the GPU and host memory (RTX 6000D 84 GB uses 128 experts / 4096-token chunks / 75 GiB VRAM cache / full-frame decode). Connect the outputs to Create Video."
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      1,
+      1,
+      2,
+      1,
+      "AUDIO"
+    ],
+    [
+      3,
+      1,
+      2,
+      2,
+      2,
+      "FLOAT"
+    ],
+    [
+      4,
+      2,
+      0,
+      3,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 1,
+      "offset": [
+        0,
+        0
+      ]
+    }
+  },
+  "version": 0.4
+}

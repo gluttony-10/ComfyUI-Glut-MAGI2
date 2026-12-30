@@ -1,0 +1,42 @@
+[project]
+name = "comfyui-glut-magi2"
+version = "261230.23.08"
+description = "ComfyUI single-node plugin for Sand AI MAGI-2 (482B audio-video MoE): automatic adaptive single-GPU streaming with INT4 ConvRot weights, Qwen3.5-27B prompting and Turbo-VAED/EAR-VAE decoding."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+authors = [
+    {name = "gluttony-10", email = "52977964+gluttony-10@users.noreply.github.com"},
+]
+maintainers = [
+    {name = "gluttony-10", email = "52977964+gluttony-10@users.noreply.github.com"},
+]
+classifiers = [
+    "Programming Language :: Python :: 3.10",
+    "Operating System :: POSIX :: Linux",
+    "Environment :: GPU :: NVIDIA CUDA",
+]
+dependencies = [
+    "safetensors>=0.5",
+    "pydantic>=2.8",
+    "einops>=0.8",
+    "numpy>=1.26",
+    "Pillow>=10",
+    "transformers>=4.46",
+    "Jinja2>=3.1",
+    "psutil>=5.9",
+    "huggingface_hub>=0.20",
+    "gguf>=0.17.0",
+]
+
+[project.urls]
+Repository = "https://github.com/gluttony-10/ComfyUI-Glut-MAGI2"
+Author = "https://github.com/gluttony-10"
+Upstream = "https://github.com/mesmerlord/ComfyUI-MAGI2Wrapper"
+Models = "https://huggingface.co/mesmertech/MAGI-2-INT4-ConvRot/tree/8896fed3ef8ee20b12bc317a4283e4247e6931da"
+License = "https://github.com/SandAI-org/MAGI-2/blob/main/LICENSE"
+
+[tool.comfy]
+PublisherId = "gluttony10"
+DisplayName = "ComfyUI-Glut-MAGI2"
+includes = ["examples"]

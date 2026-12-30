@@ -1,0 +1,64 @@
+{
+  "1": {
+    "inputs": {
+      "model": "MAGI-2-W4A8-ConvRot",
+      "lora": "None",
+      "prompt": "A red fox walks from left to right across fresh snow at the edge of a pine forest. The camera tracks alongside at the height of its eyes in one continuous shot. Low morning sunlight catches the orange guard hairs on its back. Each paw sinks into the snow and lifts a little spray of powder. Dark pine trunks slide past in the background. Natural wildlife photography. A faint breeze moves through the pines, with a soft crunch in time with each footfall. No music or speech.",
+      "width": 896,
+      "height": 512,
+      "seconds": 5.0,
+      "fps": 12.5,
+      "steps": 16,
+      "attention_backend": "Default",
+      "spark_keep_percent": 50,
+      "seed": 42,
+      "video_decoder": "turbo_vae",
+      "audio_decoder": "ear_vae.pyt",
+      "vae": "Wan2.2_VAE.pth"
+    },
+    "class_type": "GlutMAGI2Generate",
+    "_meta": {
+      "title": "MAGI-2  ·  Generate video and audio"
+    }
+  },
+  "2": {
+    "inputs": {
+      "fps": [
+        "1",
+        2
+      ],
+      "bit_depth": "auto",
+      "color_space": "sRGB",
+      "chroma_subsampling": "auto",
+      "codec": "none",
+      "images": [
+        "1",
+        0
+      ],
+      "audio": [
+        "1",
+        1
+      ]
+    },
+    "class_type": "CreateVideo",
+    "_meta": {
+      "title": "Combine frames and audio"
+    }
+  },
+  "3": {
+    "inputs": {
+      "filename_prefix": "video/MAGI-2/fox",
+      "format": "mp4",
+      "format.codec": "auto",
+      "codec": "auto",
+      "video": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "SaveVideo",
+    "_meta": {
+      "title": "Preview and save MP4"
+    }
+  }
+}

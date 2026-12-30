@@ -1,0 +1,12 @@
+# Use the CUDA PyTorch installed by ComfyUI (2.8+).
+safetensors>=0.5
+pydantic>=2.8
+einops>=0.8
+numpy>=1.26
+Pillow>=10
+# transformers 5.17+ provides Qwen3.5 natively; transformers 4.x uses the bundled backend/qwen3_5.py.
+transformers>=4.46
+Jinja2>=3.1
+psutil>=5.9
+huggingface_hub>=0.20
+gguf>=0.17.0
